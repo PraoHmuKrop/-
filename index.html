@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rhythm Game - กดตามจังหวะ</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @keyframes fall {
+            from { 
+                transform: translateY(-100px);
+                opacity: 0.8;
+            }
+            to { 
+                transform: translateY(700px);
+                opacity: 1;
+            }
+        }
+        
+        @keyframes hit {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.2); }
+            100% { transform: scale(1); }
+        }
+        
+        @keyframes perfect {
+            0% { opacity: 1; transform: translateY(0); }
+            100% { opacity: 0; transform: translateY(-50px); }
+        }
+        
+        .falling-arrow {
+            animation: fall linear forwards;
+        }
+        
+        .hit-animation {
+            animation: hit 0.2s ease-out;
+        }
+        
+        .perfect-text {
+            animation: perfect 1s ease-out forwards;
+        }
+        
+        .arrow-left { transform: rotate(180deg); }
+        .arrow-down { transform: rotate(90deg); }
+        .arrow-up { transform: rotate(270deg); }
+        .arrow-right { transform: rotate(0deg); }
+    </style>
+</head>
+<body class="bg-gradient-to-b from-black via-gray-900 to-blue-900 min-h-screen overflow-hidden">
+    <!-- Game Container -->
+    <div class="relative w-full h-screen">
+        <!-- Header -->
+        <div class="absolute top-0 left-0 right-0 z-20 bg-black bg-opacity-80 border-b-2 border-blue-500 p-4">
+            <div class="flex justify-between items-center text-white">
+                <div class="text-3xl font-bold text-blue-400">🎵 Rhythm Beat</div>
+                <div class="flex gap-8">
+                    <div class="bg-blue-900 bg-opacity-50 px-4 py-2 rounded-lg border border-blue-400">คะแนน: <span id="score" class="text-cyan-400 font-bold">0</span></div>
+                    <div class="bg-blue-900 bg-opacity-50 px-4 py-2 rounded-lg border border-blue-400">Combo: <span id="combo" class="text-blue-300 font-bold">0</span></div>
+                    <div class="bg-blue-900 bg-opacity-50 px-4 py-2 rounded-lg border border-blue-400">💙 <span id="health" class="text-blue-200 font-bold">100</span></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Game Area -->
+        <div id="gameArea" class="relative w-full h-full">
+            <!-- Arrow Lanes -->
+            <div class="absolute bottom-20 left-1/2 transform -translate-x-1/2 flex gap-4">
+                <!-- Left Arrow Target (F) -->
+                <div id="leftTarget" class="w-24 h-24 bg-cyan-600 bg-opacity-80 border-4 border-cyan-300 rounded-xl flex flex-col items-center justify-center shadow-lg shadow-cyan-500/50">
+                    <div class="text-4xl text-white arrow-left">➤</div>
+                    <div class="text-xs text-cyan-200 font-bold">F</div>
+                </div>
+                <!-- Down Arrow Target (G) -->
+                <div id="downTarget" class="w-24 h-24 bg-blue-600 bg-opacity-80 border-4 border-blue-300 rounded-xl flex flex-col items-center justify-center shadow-lg shadow-blue-500/50">
+                    <div class="text-4xl text-white arrow-down">➤</div>
+                    <div class="text-xs text-blue-200 font-bold">G</div>
+                </div>
+                <!-- Up Arrow Target (K) -->
+                <div id="upTarget" class="w-24 h-24 bg-indigo-600 bg-opacity-80 border-4 border-indigo-300 rounded-xl flex flex-col items-center justify-center shadow-lg shadow-indigo-500/50">
+                    <div class="text-4xl text-white arrow-up">➤</div>
+                    <div class="text-xs text-indigo-200 font-bold">K</div>
+                </div>
+                <!-- Right Arrow Target (L) -->
+                <div id="rightTarget" class="w-24 h-24 bg-slate-600 bg-opacity-80 border-4 border-slate-300 rounded-xl flex flex-col items-center justify-center shadow-lg shadow-slate-500/50">
+                    <div class="text-4xl text-white arrow-right">➤</div>
+                    <div class="text-xs text-slate-200 font-bold">L</div>
+                </div>
+            </div>
+
+            <!-- Perfect/Good/Miss Text -->
+            <div id="hitFeedback" class="absolute bottom-40 left-1/2 transform -translate-x-1/2 text-center"></div>
+        </div>
+
+        <!-- Controls -->
+        <div class="absolute bottom-4 left-1/2 transform -translate-x-1/2 text-white text-center">
+            <div class="mb-4 bg-black bg-opacity-60 px-6 py-2 rounded-lg border border-blue-400">
+                <div class="text-blue-300 font-bold">กด F G K L เพื่อตีลูกศรตามจังหวะ</div>
+            </div>
+            <button id="startBtn" class="bg-blue-600 hover:bg-blue-700 px-8 py-3 rounded-xl font-bold text-lg transition-colors border-2 border-blue-400 shadow-lg shadow-blue-500/30">
+                🎮 เริ่มเกม
+            </button>
+            <button id="pauseBtn" class="bg-slate-600 hover:bg-slate-700 px-8 py-3 rounded-xl font-bold text-lg transition-colors ml-4 border-2 border-slate-400 shadow-lg shadow-slate-500/30 hidden">
+                ⏸️ หยุด
+            </button>
+        </div>
+    </div>
+
+    <script>
+        class RhythmGame {
+            constructor() {
+                this.score = 0;
+                this.combo = 0;
+                this.health = 100;
+                this.isPlaying = false;
+                this.arrows = [];
+                this.arrowSpeed = 3000; // milliseconds to fall
+                this.spawnRate = 800; // milliseconds between spawns
+                this.gameInterval = null;
+                this.spawnInterval = null;
+                
+                this.lanes = [
+                    { key: 'KeyF', alt: 'ArrowLeft', target: 'leftTarget', color: 'cyan', x: 0 },
+                    { key: 'KeyG', alt: 'ArrowDown', target: 'downTarget', color: 'blue', x: 96 },
+                    { key: 'KeyK', alt: 'ArrowUp', target: 'upTarget', color: 'indigo', x: 192 },
+                    { key: 'KeyL', alt: 'ArrowRight', target: 'rightTarget', color: 'slate', x: 288 }
+                ];
+                
+                this.init();
+            }
+            
+            init() {
+                document.getElementById('startBtn').addEventListener('click', () => this.startGame());
+                document.getElementById('pauseBtn').addEventListener('click', () => this.pauseGame());
+                document.addEventListener('keydown', (e) => this.handleKeyPress(e));
+            }
+            
+            startGame() {
+                this.isPlaying = true;
+                this.score = 0;
+                this.combo = 0;
+                this.health = 100;
+                this.arrows = [];
+                this.startTime = null; // Reset timer
+                this.arrowSpeed = 3000; // Reset speed
+                this.spawnRate = 800; // Reset spawn rate
+                this.updateUI();
+                
+                document.getElementById('startBtn').classList.add('hidden');
+                document.getElementById('pauseBtn').classList.remove('hidden');
+                
+                // Clear existing arrows
+                document.querySelectorAll('.falling-arrow').forEach(arrow => arrow.remove());
+                
+                // Start spawning arrows
+                this.spawnInterval = setInterval(() => this.spawnArrow(), this.spawnRate);
+                
+                // Game loop
+                this.gameInterval = setInterval(() => this.updateGame(), 16);
+            }
+            
+            pauseGame() {
+                this.isPlaying = false;
+                clearInterval(this.spawnInterval);
+                clearInterval(this.gameInterval);
+                
+                document.getElementById('startBtn').classList.remove('hidden');
+                document.getElementById('pauseBtn').classList.add('hidden');
+                document.getElementById('startBtn').textContent = '🎮 เล่นต่อ';
+            }
+            
+            spawnArrow() {
+                if (!this.isPlaying) return;
+                
+                const laneIndex = Math.floor(Math.random() * 4);
+                const lane = this.lanes[laneIndex];
+                
+                const arrow = {
+                    id: Date.now() + Math.random(),
+                    lane: laneIndex,
+                    y: -100,
+                    element: this.createArrowElement(lane, laneIndex)
+                };
+                
+                this.arrows.push(arrow);
+                document.getElementById('gameArea').appendChild(arrow.element);
+            }
+            
+            createArrowElement(lane, laneIndex) {
+                const arrow = document.createElement('div');
+                arrow.className = `falling-arrow absolute w-24 h-24 bg-${lane.color}-500 border-4 border-${lane.color}-300 rounded-xl flex items-center justify-center text-white text-4xl shadow-lg shadow-${lane.color}-500/50`;
+                arrow.style.left = `calc(50% - 184px + ${lane.x}px)`;
+                arrow.style.top = '-100px';
+                arrow.style.animationDuration = `${this.arrowSpeed}ms`;
+                arrow.style.animationTimingFunction = 'linear';
+                arrow.style.animationFillMode = 'forwards';
+                arrow.style.boxShadow = `0 0 20px rgba(59, 130, 246, 0.5)`;
+                
+                const arrowSymbol = document.createElement('div');
+                arrowSymbol.textContent = '➤';
+                arrowSymbol.className = `arrow-${['left', 'down', 'up', 'right'][laneIndex]}`;
+                arrow.appendChild(arrowSymbol);
+                
+                // Start the animation immediately - arrows flow through targets
+                setTimeout(() => {
+                    arrow.style.transform = 'translateY(800px)';
+                    arrow.style.transition = `transform ${this.arrowSpeed}ms linear`;
+                }, 10);
+                
+                return arrow;
+            }
+            
+            updateGame() {
+                if (!this.isPlaying) return;
+                
+                // Update arrow positions and check for misses
+                this.arrows = this.arrows.filter(arrow => {
+                    const rect = arrow.element.getBoundingClientRect();
+                    const target = document.getElementById(this.lanes[arrow.lane].target);
+                    const targetRect = target.getBoundingClientRect();
+                    
+                    // Check if arrow has hit the target button (collision detection)
+                    if (rect.bottom >= targetRect.top && rect.top <= targetRect.bottom) {
+                        // Arrow hit the target button - fade out and remove (missed timing)
+                        arrow.element.style.opacity = '0';
+                        arrow.element.style.transform = 'scale(0.8)';
+                        arrow.element.style.transition = 'opacity 0.3s ease-out, transform 0.3s ease-out';
+                        setTimeout(() => arrow.element.remove(), 300);
+                        this.miss();
+                        return false;
+                    }
+                    
+                    // Remove arrows that have fallen off screen (backup)
+                    if (rect.top > window.innerHeight + 100) {
+                        arrow.element.remove();
+                        return false;
+                    }
+                    
+                    return true;
+                });
+                
+                // Gradually increase difficulty over time
+                const currentTime = Date.now();
+                if (!this.startTime) {
+                    this.startTime = currentTime;
+                }
+                
+                const elapsedSeconds = (currentTime - this.startTime) / 1000;
+                
+                // Increase speed every 10 seconds
+                if (elapsedSeconds > 10) {
+                    const speedMultiplier = 1 + (Math.floor(elapsedSeconds / 10) * 0.1);
+                    const newSpawnRate = Math.max(300, Math.floor(800 / speedMultiplier));
+                    const newArrowSpeed = Math.max(1500, Math.floor(3000 / speedMultiplier));
+                    
+                    if (newSpawnRate !== this.spawnRate) {
+                        this.spawnRate = newSpawnRate;
+                        this.arrowSpeed = newArrowSpeed;
+                        clearInterval(this.spawnInterval);
+                        this.spawnInterval = setInterval(() => this.spawnArrow(), this.spawnRate);
+                    }
+                }
+            }
+            
+            handleKeyPress(e) {
+                if (!this.isPlaying) return;
+                
+                const laneIndex = this.lanes.findIndex(lane => 
+                    lane.key === e.code || lane.alt === e.code
+                );
+                
+                if (laneIndex === -1) return;
+                
+                // Find the closest arrow in this lane
+                const laneArrows = this.arrows.filter(arrow => arrow.lane === laneIndex);
+                if (laneArrows.length === 0) {
+                    // No arrow to hit - wrong timing
+                    this.wrongTiming();
+                    return;
+                }
+                
+                // Get the arrow closest to the target
+                const target = document.getElementById(this.lanes[laneIndex].target);
+                const targetRect = target.getBoundingClientRect();
+                
+                let closestArrow = null;
+                let closestDistance = Infinity;
+                
+                laneArrows.forEach(arrow => {
+                    const arrowRect = arrow.element.getBoundingClientRect();
+                    const distance = Math.abs(arrowRect.bottom - targetRect.top);
+                    
+                    if (distance < closestDistance && distance < 150) {
+                        closestDistance = distance;
+                        closestArrow = arrow;
+                    }
+                });
+                
+                if (closestArrow) {
+                    this.hitArrow(closestArrow, closestDistance);
+                    target.classList.add('hit-animation');
+                    setTimeout(() => target.classList.remove('hit-animation'), 200);
+                } else {
+                    // Arrow too far - wrong timing
+                    this.wrongTiming();
+                }
+            }
+            
+            hitArrow(arrow, distance) {
+                // Remove arrow from game with fade effect
+                const index = this.arrows.indexOf(arrow);
+                if (index > -1) {
+                    this.arrows.splice(index, 1);
+                }
+                
+                // Fade out arrow
+                arrow.element.style.opacity = '0';
+                arrow.element.style.transform = 'scale(0.5)';
+                arrow.element.style.transition = 'opacity 0.3s ease-out, transform 0.3s ease-out';
+                setTimeout(() => arrow.element.remove(), 300);
+                
+                // Calculate hit quality
+                let hitType, points, color;
+                if (distance < 30) {
+                    hitType = 'PERFECT!';
+                    points = 100;
+                    color = 'text-yellow-400';
+                    this.combo++;
+                } else if (distance < 60) {
+                    hitType = 'GOOD!';
+                    points = 50;
+                    color = 'text-green-400';
+                    this.combo++;
+                } else {
+                    hitType = 'OK';
+                    points = 25;
+                    color = 'text-blue-400';
+                    this.combo++;
+                }
+                
+                this.score += points + (this.combo * 5);
+                this.showHitFeedback(hitType, color);
+                this.updateUI();
+            }
+            
+            miss() {
+                this.combo = 0;
+                this.health = Math.max(0, this.health - 10);
+                this.showHitFeedback('MISS!', 'text-red-400');
+                this.updateUI();
+                
+                if (this.health <= 0) {
+                    this.gameOver();
+                }
+            }
+            
+            wrongTiming() {
+                this.combo = 0;
+                this.health = Math.max(0, this.health - 5);
+                this.showHitFeedback('WRONG!', 'text-orange-400');
+                this.updateUI();
+                
+                if (this.health <= 0) {
+                    this.gameOver();
+                }
+            }
+            
+            showHitFeedback(text, color) {
+                const feedback = document.getElementById('hitFeedback');
+                const element = document.createElement('div');
+                element.textContent = text;
+                element.className = `text-2xl font-bold ${color} perfect-text`;
+                feedback.appendChild(element);
+                
+                setTimeout(() => element.remove(), 1000);
+            }
+            
+            updateUI() {
+                document.getElementById('score').textContent = this.score;
+                document.getElementById('combo').textContent = this.combo;
+                document.getElementById('health').textContent = this.health;
+            }
+            
+            gameOver() {
+                this.pauseGame();
+                alert(`เกมจบแล้ว! คะแนนของคุณ: ${this.score}`);
+                document.getElementById('startBtn').textContent = '🎮 เริ่มเกมใหม่';
+            }
+        }
+        
+        // Start the game
+        const game = new RhythmGame();
+    </script>
+<script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'9793ebe956ad7331',t:'MTc1Njg4ODYwOC4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
